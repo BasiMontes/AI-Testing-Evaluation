@@ -54,6 +54,7 @@ class RunResult:
     results: list[CaseResult] = field(default_factory=list)
     failures: list[dict] = field(default_factory=list)
     system_under_test: str = "unknown"
+    cost_usd: float | None = None
 
     def add(self, result: CaseResult) -> None:
         self.total_cases += 1

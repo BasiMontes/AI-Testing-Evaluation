@@ -67,7 +67,40 @@ B no es el único juez de su propio trabajo: los resultados deterministas de A y
 1. ✅ Incremento 1: treinta casos, checks deterministas, sin juez.
 2. ✅ Incremento 2: juez rubrico, calibrado con 30 etiquetas humanas, tasa de acuerdo y casos de desacuerdo.
 3. ✅ Incremento 3: consistencia (N repeticiones por caso) y robustez (set de paráfrasis), con varianza y tasas.
-4. Reporte de regresión: comparar dos versiones de modelo/prompt con deltas por dimensión.
+4. ✅ Incremento 4: reporte de regresión entre dos ejecuciones, deltas por dimensión, casos que pasaban y ahora fallan, coste y latencia.
+
+## Incremento 4 — Reporte de regresión
+
+### Qué añade
+
+- `src/ai_testing_eval/regression.py`: compara dos ejecuciones (`RunResult`) y produce:
+  - `pass_rate_delta`: diferencia en puntos porcentuales entre baseline y nuevo.
+  - `dimension_deltas`: delta de pass_rate por cada dimensión (accuracy, relevance, safety, etc.).
+  - `regressions`: casos que pasaban en el baseline y fallan en el nuevo (regresiones reales).
+  - `improvements`: casos que fallaban en el baseline y pasan en el nuevo.
+  - `latency_delta_ms` y `cost_delta_usd`: deltas de latencia media y coste.
+- `src/ai_testing_eval/cli.py`: subcomando `ai-eval regression --baseline <json> --new <json>`.
+- `RunResult.cost_usd`: campo opcional para registrar el coste de una ejecución.
+
+### Ejecutar una comparación de regresión
+
+```bash
+uv run ai-eval regression \
+  --baseline reports/baseline_results.json \
+  --new reports/new_results.json \
+  --output reports
+```
+
+El reporte se escribe en `reports/regression_report.json` con:
+- `pass_rate_baseline`, `pass_rate_new`, `pass_rate_delta`
+- `dimension_deltas`: por dimensión, tasas baseline/nuevo y delta
+- `regressions`: casos que pasaban y ahora fallan (con detalles de checks fallados en ambas ejecuciones)
+- `improvements`: casos que fallaban y ahora pasan
+- `latency_delta_ms`, `cost_delta_usd`
+
+### Conexión con A y B
+
+El reporte de regresión de C puede usarse como **gate de CI** para cambios en B: si un cambio al prompt o modelo de B introduce regresiones en las dimensiones evaluadas por C, el run de regresión las detecta y puede bloquear el despliegue. Los resultados deterministas de A siguen siendo la ground truth para los casos que se pueden verificar sin un juez.
 
 ## Incremento 2 — Juez rubrico calibrado
 

@@ -20,6 +20,7 @@ from .dataset import load_dataset
 from .evaluators.deterministic import EVALUATORS
 from .judge import RubricJudge
 from .llm import LLMClient
+from .regression import compare_runs, load_run_from_json, write_json as write_regression_json
 from .report import write_html, write_json
 from .runner import HttpAdapter, ProjectBAdapter
 
@@ -169,6 +170,61 @@ def _cmd_calibrate(args: argparse.Namespace) -> int:
     return 0 if report.disagreements == 0 else 1
 
 
+def _cmd_regression(args: argparse.Namespace) -> int:
+    baseline_path = Path(args.baseline)
+    new_path = Path(args.new)
+    if not baseline_path.exists():
+        print(f"baseline no encontrado: {baseline_path}", file=sys.stderr)
+        return 1
+    if not new_path.exists():
+        print(f"ejecución nueva no encontrada: {new_path}", file=sys.stderr)
+        return 1
+
+    try:
+        baseline = load_run_from_json(baseline_path)
+        new = load_run_from_json(new_path)
+    except Exception as exc:  # noqa: BLE001
+        print(f"error cargando reportes: {exc}", file=sys.stderr)
+        return 1
+
+    try:
+        report = compare_runs(baseline, new)
+    except Exception as exc:  # noqa: BLE001
+        print(f"error comparando ejecuciones: {exc}", file=sys.stderr)
+        return 1
+
+    out_dir = Path(args.output)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    json_path = out_dir / "regression_report.json"
+    write_regression_json(report, json_path)
+
+    print(f"Regresión: {baseline.name} -> {new.name}")
+    print(f"Baseline: {baseline.pass_rate}% ({baseline.passed}/{baseline.total_cases})")
+    print(f"Nuevo:    {new.pass_rate}% ({new.passed}/{new.total_cases})")
+    print(f"Delta:    {report.pass_rate_delta} puntos porcentuales")
+    print(f"Regresiones: {len(report.regressions)}")
+    print(f"Mejoras:     {len(report.improvements)}")
+    if report.latency_delta_ms is not None:
+        print(f"Latencia delta: {report.latency_delta_ms} ms")
+    if report.cost_delta_usd is not None:
+        print(f"Coste delta: ${report.cost_delta_usd:.6f}")
+    print(f"Reporte JSON: {json_path}")
+
+    for dim in report.dimension_deltas:
+        print(
+            f"  {dim.dimension}: {dim.baseline_pass_rate}% -> {dim.new_pass_rate}% "
+            f"(delta {dim.delta:+})"
+        )
+
+    for r in report.regressions:
+        print(
+            f"  REGRESIÓN {r.case_id} [{r.dimension}]: "
+            f"pasaba -> falla"
+        )
+
+    return 1 if report.regressions else 0
+
+
 def _cmd_consistency(args: argparse.Namespace) -> int:
     config_path = Path(args.config)
     if not config_path.exists():
@@ -270,6 +326,19 @@ def main(argv: list[str] | None = None) -> int:
     )
     con_parser.add_argument("--output", default="reports", help="directorio de reportes")
     con_parser.set_defaults(func=_cmd_consistency)
+
+    reg_parser = subparsers.add_parser(
+        "regression",
+        help="compara dos ejecuciones y detecta regresiones (Incremento 4)",
+    )
+    reg_parser.add_argument(
+        "--baseline", required=True, help="ruta al reporte JSON de la ejecución base"
+    )
+    reg_parser.add_argument(
+        "--new", required=True, help="ruta al reporte JSON de la ejecución nueva"
+    )
+    reg_parser.add_argument("--output", default="reports", help="directorio de reportes")
+    reg_parser.set_defaults(func=_cmd_regression)
 
     args = parser.parse_args(argv)
     return args.func(args)
