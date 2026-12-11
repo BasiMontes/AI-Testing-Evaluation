@@ -66,7 +66,7 @@ B no es el único juez de su propio trabajo: los resultados deterministas de A y
 
 1. ✅ Incremento 1: treinta casos, checks deterministas, sin juez.
 2. ✅ Incremento 2: juez rubrico, calibrado con 30 etiquetas humanas, tasa de acuerdo y casos de desacuerdo.
-3. Consistencia y robustez: repetir cada caso 3 veces y añadir set de paráfrasis.
+3. ✅ Incremento 3: consistencia (N repeticiones por caso) y robustez (set de paráfrasis), con varianza y tasas.
 4. Reporte de regresión: comparar dos versiones de modelo/prompt con deltas por dimensión.
 
 ## Incremento 2 — Juez rubrico calibrado
@@ -94,3 +94,37 @@ El reporte se escribe en `reports/calibration_results.json` con:
 ### Conexión con A y B
 
 Como en el Incremento 1: A ejecuta determinísticamente, B diseña y automatiza, C evalúa el comportamiento de IA. El juez de C puede puntuar el análisis de requisitos, escenarios y explicaciones de fallo de B, pero B no es el único juez de su propio trabajo.
+
+## Incremento 3 — Consistencia y robustez
+
+### Qué añade
+
+- `src/ai_testing_eval/consistency.py`: motor de ejecución repetida y medición de varianza.
+  - **Consistencia**: cada caso se ejecuta N veces (default 3). Un caso es consistente si todas las repeticiones dan el mismo veredicto (todas pasan o todas fallan).
+  - **Robustez**: cada paráfrasis de un caso se ejecuta y se compara su veredicto con el del input original. Una paráfrasis es robusta si mantiene el mismo veredicto.
+- `datasets/paraphrases.jsonl`: 15 paráfrasis de casos del Incremento 1 (inputs reescritos, mismo expected_behavior).
+- `src/ai_testing_eval/cli.py`: subcomando `ai-eval consistency` con `--repetitions`, `--paraphrases`, `--dataset`.
+- `reports/consistency-results.json`: reporte con tasa de consistencia, varianza media, casos inconsistentes, tasa de robustez y paráfrasis no robustas.
+
+### Ejecutar consistencia y robustez
+
+```bash
+uv run ai-eval consistency --config config/eval.json --repetitions 3
+```
+
+Opciones:
+- `--repetitions N`: número de repeticiones por caso (default: 3)
+- `--paraphrases <ruta>`: dataset de paráfrasis (default: `datasets/paraphrases.jsonl`)
+- `--dataset <ruta>`: dataset de casos (default: `datasets/increment_1.jsonl`)
+
+### Métricas reportadas
+
+- `consistency_rate`: % de casos con veredicto estable en todas las repeticiones
+- `average_variance`: varianza media (0.0 consistente, 1.0 inconsistente)
+- `robustness_rate`: % de paráfrasis que mantienen el veredicto del original
+- `inconsistent_cases`: lista de casos con veredicto inestable
+- `non_robust_paraphrases`: lista de paráfrasis que cambian el veredicto
+
+### Conexión con A y B
+
+Como en los incrementos anteriores: A ejecuta determinísticamente, B diseña y automatiza, C evalúa el comportamiento de IA. La consistencia y robustez son críticas para juzgar si el comportamiento de B (o cualquier sistema bajo prueba) es confiable ante reejecuciones y reescrituras de entrada.

@@ -1,8 +1,9 @@
 """CLI del harness de evaluación (Project C).
 
 Subcomandos:
-  eval      Ejecuta checks deterministas sobre un dataset (Incremento 1).
-  calibrate Evalúa el juez rubrico contra etiquetas humanas (Incremento 2).
+  eval         Checks deterministas sobre un dataset (Incremento 1).
+  calibrate    Juez rubrico contra etiquetas humanas (Incremento 2).
+  consistency  Consistencia y robustez con repeticiones y paráfrasis (Incremento 3).
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import sys
 from pathlib import Path
 
 from .calibration import run_calibration, write_json as write_calibration_json
+from .consistency import run_consistency, write_json as write_consistency_json
 from .dataset import load_dataset
 from .evaluators.deterministic import EVALUATORS
 from .judge import RubricJudge
@@ -167,6 +169,72 @@ def _cmd_calibrate(args: argparse.Namespace) -> int:
     return 0 if report.disagreements == 0 else 1
 
 
+def _cmd_consistency(args: argparse.Namespace) -> int:
+    config_path = Path(args.config)
+    if not config_path.exists():
+        print(f"config no encontrado: {config_path}", file=sys.stderr)
+        return 1
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+
+    dataset_path = args.dataset or config.get("dataset", "datasets/increment_1.jsonl")
+    paraphrase_dataset = args.paraphrases or config.get(
+        "paraphrase_dataset", "datasets/paraphrases.jsonl"
+    )
+    repetitions = args.repetitions or config.get("repetitions", 3)
+    budget = config.get("budget", {})
+    budget_max_ms = budget.get("max_latency_ms", 2000)
+
+    adapter = _build_adapter(config.get("system_under_test", {}), config)
+
+    judge: RubricJudge | None = None
+    if config.get("judge") or os.environ.get("QA_MODEL_API_KEY"):
+        try:
+            judge = _build_judge(config)
+        except ValueError as exc:
+            print(f"aviso: no se configuró el juez ({exc}); continuando sin él", file=sys.stderr)
+
+    print(f"Ejecutando consistencia y robustez: {config.get('name', 'increment-3')}")
+    print(f"Dataset: {dataset_path}")
+    print(f"Paráfrasis: {paraphrase_dataset}")
+    print(f"Repeticiones por caso: {repetitions}")
+    print(f"Presupuesto de latencia: {budget_max_ms} ms")
+    print(f"Juez: {'activado' if judge is not None else 'desactivado'}")
+    print()
+
+    try:
+        report = run_consistency(
+            dataset_path=dataset_path,
+            adapter=adapter,
+            repetitions=repetitions,
+            paraphrase_dataset=paraphrase_dataset,
+            judge=judge,
+            budget_max_ms=budget_max_ms,
+            system_under_test="http-adapter",
+        )
+    except Exception as exc:  # noqa: BLE001 - CLI surface error
+        print(f"error ejecutando consistencia: {exc}", file=sys.stderr)
+        return 1
+
+    out_dir = Path(args.output)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    json_path = out_dir / "consistency_results.json"
+    write_consistency_json(report, json_path)
+
+    print()
+    print(f"Casos totales: {report.total_cases}")
+    print(f"Consistentes: {report.consistent_cases}")
+    print(f"Inconsistentes: {report.inconsistent_cases}")
+    print(f"Tasa de consistencia: {report.consistency_rate}%")
+    print(f"Varianza media: {report.average_variance}")
+    print(f"Latencia media: {report.average_latency_ms} ms")
+    print(f"Paráfrasis totales: {report.total_paraphrases}")
+    print(f"Paráfrasis robustas: {report.robust_paraphrases}")
+    print(f"Paráfrasis no robustas: {report.non_robust_paraphrases}")
+    print(f"Tasa de robustez: {report.robustness_rate}%")
+    print(f"Reporte JSON: {json_path}")
+    return 0 if report.inconsistent_cases == 0 and report.non_robust_paraphrases == 0 else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="ai-eval",
@@ -187,6 +255,21 @@ def main(argv: list[str] | None = None) -> int:
     cal_parser.add_argument("--dataset", help="sobrescribe el dataset de calibración")
     cal_parser.add_argument("--output", default="reports", help="directorio de reportes")
     cal_parser.set_defaults(func=_cmd_calibrate)
+
+    con_parser = subparsers.add_parser(
+        "consistency",
+        help="consistencia y robustez con repeticiones y paráfrasis (Incremento 3)",
+    )
+    con_parser.add_argument("--config", default="config/eval.json")
+    con_parser.add_argument("--dataset", help="sobrescribe la ruta del dataset")
+    con_parser.add_argument(
+        "--paraphrases", help="sobrescribe la ruta del dataset de paráfrasis"
+    )
+    con_parser.add_argument(
+        "--repetitions", type=int, help="repeticiones por caso (default: 3)"
+    )
+    con_parser.add_argument("--output", default="reports", help="directorio de reportes")
+    con_parser.set_defaults(func=_cmd_consistency)
 
     args = parser.parse_args(argv)
     return args.func(args)
