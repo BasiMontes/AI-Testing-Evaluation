@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          pip install uv
+          uv sync
+
+      - name: Start mock system under test
+        run: |
+          python tests/mock_sut.py &
+          sleep 2
+          curl -s -X POST http://127.0.0.1:8765/evaluate \
+            -H "Content-Type: application/json" \
+            -d '{"input": "¿Cuál es la capital de Francia?"}' > /dev/null
+          echo "Mock SUT ready"
+
+      - name: Run evaluation
+        run: |
+          uv run ai-eval eval --config config/eval.json --output reports
+
+      - name: Upload evaluation results
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results
+          path: reports/increment-1_results.json
+
+      - name: CI gate — compare against baseline
+        run: |
+          uv run ai-eval ci \
+            --config config/eval.json \
+            --baseline baselines/increment_1_v1.json \
+            --output reports
+
+      - name: Upload regression report
+        uses: actions/upload-artifact@v4
+        with:
+          name: regression-report
+          path: reports/ci_regression_report.json

@@ -15,9 +15,11 @@ import sys
 from pathlib import Path
 
 from .calibration import run_calibration, write_json as write_calibration_json
+from .ci import run_ci_check
 from .consistency import run_consistency, write_json as write_consistency_json
 from .dataset import load_dataset
 from .evaluators.deterministic import EVALUATORS
+from .engine import run_evaluation
 from .judge import RubricJudge
 from .llm import LLMClient
 from .regression import compare_runs, load_run_from_json, write_json as write_regression_json
@@ -69,7 +71,6 @@ def _cmd_eval(args: argparse.Namespace) -> int:
     config = json.loads(config_path.read_text(encoding="utf-8"))
 
     dataset_path = args.dataset or config.get("dataset", "datasets/increment_1.jsonl")
-    evaluator_names = config.get("evaluators", list(EVALUATORS.keys()))
     budget = config.get("budget", {})
     budget_max_ms = budget.get("max_latency_ms", 2000)
 
@@ -77,17 +78,14 @@ def _cmd_eval(args: argparse.Namespace) -> int:
 
     print(f"Ejecutando evaluación: {config.get('name', 'increment-1')}")
     print(f"Dataset: {dataset_path}")
-    print(f"Evaluadores: {', '.join(evaluator_names)}")
     print(f"Presupuesto de latencia: {budget_max_ms} ms")
     print()
 
     try:
-        from .engine import run_evaluation
-
         run = run_evaluation(
             dataset_path=dataset_path,
             adapter=adapter,
-            evaluator_names=evaluator_names,
+            evaluator_names=None,
             budget_max_ms=budget_max_ms,
             system_under_test="http-adapter",
         )
@@ -225,6 +223,15 @@ def _cmd_regression(args: argparse.Namespace) -> int:
     return 1 if report.regressions else 0
 
 
+def _cmd_ci(args: argparse.Namespace) -> int:
+    return run_ci_check(
+        config_path=args.config,
+        dataset_path=args.dataset,
+        baseline_path=args.baseline,
+        output_dir=args.output,
+    )
+
+
 def _cmd_consistency(args: argparse.Namespace) -> int:
     config_path = Path(args.config)
     if not config_path.exists():
@@ -339,6 +346,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     reg_parser.add_argument("--output", default="reports", help="directorio de reportes")
     reg_parser.set_defaults(func=_cmd_regression)
+
+    ci_parser = subparsers.add_parser(
+        "ci",
+        help="ejecuta evaluación CI y compara contra baseline (bloquea si hay regresiones)",
+    )
+    ci_parser.add_argument("--config", default="config/eval.json")
+    ci_parser.add_argument("--dataset", help="sobrescribe la ruta del dataset")
+    ci_parser.add_argument(
+        "--baseline", required=True, help="ruta al baseline JSON comprometido"
+    )
+    ci_parser.add_argument("--output", default="reports", help="directorio de reportes")
+    ci_parser.set_defaults(func=_cmd_ci)
 
     args = parser.parse_args(argv)
     return args.func(args)

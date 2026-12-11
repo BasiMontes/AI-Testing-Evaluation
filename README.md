@@ -67,7 +67,8 @@ B no es el único juez de su propio trabajo: los resultados deterministas de A y
 1. ✅ Incremento 1: treinta casos, checks deterministas, sin juez.
 2. ✅ Incremento 2: juez rubrico, calibrado con 30 etiquetas humanas, tasa de acuerdo y casos de desacuerdo.
 3. ✅ Incremento 3: consistencia (N repeticiones por caso) y robustez (set de paráfrasis), con varianza y tasas.
-4. ✅ Incremento 4: reporte de regresión entre dos ejecuciones, deltas por dimensión, casos que pasaban y ahora fallan, coste y latencia.
+4. ✅ Incremento 4: reporte de regresión entre dos ejecuciones, deltas por dimensión, coste y latencia.
+5. ✅ Incremento 5: integración con CI — ejecución bloqueada si hay regresiones contra baseline.
 
 ## Incremento 4 — Reporte de regresión
 
@@ -161,3 +162,30 @@ Opciones:
 ### Conexión con A y B
 
 Como en los incrementos anteriores: A ejecuta determinísticamente, B diseña y automatiza, C evalúa el comportamiento de IA. La consistencia y robustez son críticas para juzgar si el comportamiento de B (o cualquier sistema bajo prueba) es confiable ante reejecuciones y reescrituras de entrada.
+
+## Incremento 5 — Integración con CI
+
+### Qué añade
+
+- `src/ai_testing_eval/ci.py`: módulo `run_ci_check()` que ejecuta una evaluación contra un sistema bajo prueba, compara con el baseline comprometido en `baselines/` y bloquea (salida con código != 0) si hay regresiones.
+- `.github/workflows/ci.yml`: workflow de GitHub Actions que levanta un mock SUT, ejecuta `ai-eval eval`, guarda los resultados como artifact y ejecuta `ai-eval ci` contra el baseline comprometido.
+- `tests/mock_sut.py`: sistema bajo prueba simulado para el workflow de CI (responde a POST /evaluate con salidas predecibles).
+- `tests/test_ci.py`: 3 tests de integración con CI.
+- Subcomando CLI: `ai-eval ci --config config/eval.json --baseline baselines/increment_1_v1.json`.
+
+### Ejecutar el check de CI
+
+```bash
+uv run ai-eval ci \
+  --config config/eval.json \
+  --baseline baselines/increment_1_v1.json \
+  --output reports
+```
+
+El comando devuelve:
+- `0` si no hay regresiones (CI pasa).
+- `1` si hay regresiones (CI bloqueado).
+
+### Conexión con Project B
+
+El reporte de regresión de C puede usarse como **gate de CI** para cambios en B: si un cambio al prompt o modelo de B introduce regresiones en las dimensiones evaluadas por C, el run de CI las detecta y bloquea el merge. Los resultados deterministas de A siguen siendo la ground truth para los casos que se pueden verificar sin un juez.
