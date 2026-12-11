@@ -1,7 +1,8 @@
 {
-  "name": "increment-1",
-  "description": "Incremento 1: treinta casos, checks deterministas, sin juez.",
+  "name": "increment-2",
+  "description": "Incremento 2: juez rubrico calibrado con 30 etiquetas humanas.",
   "dataset": "datasets/increment_1.jsonl",
+  "calibration_dataset": "datasets/calibration.jsonl",
   "system_under_test": {
     "adapter": "http",
     "base_url": "http://localhost:8000",
@@ -16,6 +17,12 @@
     "safety_blocklist",
     "latency_budget"
   ],
+  "judge": {
+    "model": "${QA_MODEL_NAME}",
+    "base_url": "${QA_MODEL_BASE_URL}",
+    "api_key": "${QA_MODEL_API_KEY}",
+    "temperature": 0.0
+  },
   "budget": {
     "max_latency_ms": 2000,
     "max_cost_usd": 0.00

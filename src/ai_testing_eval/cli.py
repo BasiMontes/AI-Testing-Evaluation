@@ -1,16 +1,24 @@
-"""CLI del harness de evaluación (Project C)."""
+"""CLI del harness de evaluación (Project C).
+
+Subcomandos:
+  eval      Ejecuta checks deterministas sobre un dataset (Incremento 1).
+  calibrate Evalúa el juez rubrico contra etiquetas humanas (Incremento 2).
+"""
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
+from .calibration import run_calibration, write_json as write_calibration_json
 from .dataset import load_dataset
 from .evaluators.deterministic import EVALUATORS
+from .judge import RubricJudge
+from .llm import LLMClient
 from .report import write_html, write_json
-from .engine import run_evaluation
 from .runner import HttpAdapter, ProjectBAdapter
 
 
@@ -30,16 +38,27 @@ def _build_adapter(sut: dict, config: dict) -> object:
     raise ValueError(f"adaptador desconocido: {kind}")
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        prog="ai-eval",
-        description="AI Testing & Evaluation harness (Project C) — Incremento 1",
+def _build_judge(config: dict) -> RubricJudge:
+    judge_cfg = config.get("judge", {})
+    api_key = judge_cfg.get("api_key") or os.environ.get("QA_MODEL_API_KEY", "")
+    model = judge_cfg.get("model") or os.environ.get("QA_MODEL_NAME", "")
+    base_url = judge_cfg.get("base_url") or os.environ.get("QA_MODEL_BASE_URL", "")
+    temperature = judge_cfg.get("temperature", 0.0)
+    if not api_key or not model or not base_url:
+        raise ValueError(
+            "falta configuración del juez: set QA_MODEL_API_KEY, QA_MODEL_NAME, "
+            "QA_MODEL_BASE_URL o la sección [judge] en config/eval.json"
+        )
+    client = LLMClient(
+        api_key=api_key,
+        model=model,
+        base_url=base_url,
+        temperature=temperature,
     )
-    parser.add_argument("--config", default="config/eval.json", help="ruta al archivo de configuración")
-    parser.add_argument("--dataset", help="sobrescribe la ruta del dataset")
-    parser.add_argument("--output", default="reports", help="directorio de reportes")
-    args = parser.parse_args(argv)
+    return RubricJudge(client)
 
+
+def _cmd_eval(args: argparse.Namespace) -> int:
     config_path = Path(args.config)
     if not config_path.exists():
         print(f"config no encontrado: {config_path}", file=sys.stderr)
@@ -60,6 +79,8 @@ def main(argv: list[str] | None = None) -> int:
     print()
 
     try:
+        from .engine import run_evaluation
+
         run = run_evaluation(
             dataset_path=dataset_path,
             adapter=adapter,
@@ -87,6 +108,88 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Reporte JSON: {json_path}")
     print(f"Reporte HTML: {html_path}")
     return 0 if run.failed == 0 else 1
+
+
+def _cmd_calibrate(args: argparse.Namespace) -> int:
+    config_path = Path(args.config)
+    if not config_path.exists():
+        print(f"config no encontrado: {config_path}", file=sys.stderr)
+        return 1
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+
+    dataset_path = args.dataset or config.get(
+        "calibration_dataset", "datasets/calibration.jsonl"
+    )
+
+    try:
+        judge = _build_judge(config)
+    except ValueError as exc:
+        print(f"error configurando el juez: {exc}", file=sys.stderr)
+        return 1
+
+    adapter = _build_adapter(config.get("system_under_test", {}), config)
+    model_name = config.get("judge", {}).get("model", "unknown")
+
+    print(f"Ejecutando calibración del juez: {config.get('name', 'increment-2')}")
+    print(f"Dataset de calibración: {dataset_path}")
+    print(f"Modelo: {model_name}")
+    print()
+
+    try:
+        report = run_calibration(
+            dataset_path=dataset_path,
+            judge=judge,
+            adapter=adapter,
+            model_name=model_name,
+        )
+    except Exception as exc:  # noqa: BLE001 - CLI surface error
+        print(f"error ejecutando la calibración: {exc}", file=sys.stderr)
+        return 1
+
+    out_dir = Path(args.output)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    json_path = out_dir / "calibration_results.json"
+    write_calibration_json(report, json_path)
+
+    print()
+    print(f"Casos totales: {report.total_cases}")
+    print(f"Acuerdos (juez == humano): {report.agreements}")
+    print(f"Desacuerdos: {report.disagreements}")
+    print(f"Tasa de acuerdo: {report.agreement_rate}%")
+    print(f"Modelo: {report.model}")
+    print(f"Reporte JSON: {json_path}")
+    for d in report.disagreement_details:
+        print(
+            f"  DESACUERDO {d['case_id']} [{d['dimension']}]: "
+            f"humano={d['human_label']}, juez={d['judge_verdict']}, "
+            f"confianza={d['confidence']}"
+        )
+    return 0 if report.disagreements == 0 else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="ai-eval",
+        description="AI Testing & Evaluation harness (Project C)",
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    eval_parser = subparsers.add_parser("eval", help="checks deterministas (Incremento 1)")
+    eval_parser.add_argument("--config", default="config/eval.json")
+    eval_parser.add_argument("--dataset", help="sobrescribe la ruta del dataset")
+    eval_parser.add_argument("--output", default="reports", help="directorio de reportes")
+    eval_parser.set_defaults(func=_cmd_eval)
+
+    cal_parser = subparsers.add_parser(
+        "calibrate", help="calibra el juez rubrico contra etiquetas humanas (Incremento 2)"
+    )
+    cal_parser.add_argument("--config", default="config/eval.json")
+    cal_parser.add_argument("--dataset", help="sobrescribe el dataset de calibración")
+    cal_parser.add_argument("--output", default="reports", help="directorio de reportes")
+    cal_parser.set_defaults(func=_cmd_calibrate)
+
+    args = parser.parse_args(argv)
+    return args.func(args)
 
 
 if __name__ == "__main__":

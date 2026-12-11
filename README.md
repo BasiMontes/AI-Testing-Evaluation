@@ -62,9 +62,35 @@ B no es el único juez de su propio trabajo: los resultados deterministas de A y
 - **Privacidad**: usar datos sintéticos o redactados. Nunca enviar datos reales de clientes a un modelo externo.
 - **Coste**: cachear respuestas, presupuestar cada ejecución y muestrear cuando la cobertura completa no sea necesaria.
 
-## Siguientes incrementos
+## Estado de los incrementos
 
 1. ✅ Incremento 1: treinta casos, checks deterministas, sin juez.
-2. Un rubric juez, calibrado con 30 etiquetas humanas y tasa de acuerdo.
+2. ✅ Incremento 2: juez rubrico, calibrado con 30 etiquetas humanas, tasa de acuerdo y casos de desacuerdo.
 3. Consistencia y robustez: repetir cada caso 3 veces y añadir set de paráfrasis.
 4. Reporte de regresión: comparar dos versiones de modelo/prompt con deltas por dimensión.
+
+## Incremento 2 — Juez rubrico calibrado
+
+### Qué añade
+
+- `src/ai_testing_eval/llm.py`: cliente LLM mínimo (OpenAI-compatible chat/completions, modo JSON, temperature 0, cache de respuestas por hash de prompt).
+- `src/ai_testing_eval/judge.py`: `RubricJudge` que evalúa si la salida del SUT cumple una rúbrica dada la entrada y el comportamiento esperado. Devuelve veredicto (pass/fail), confianza (0-1) y justificación.
+- `datasets/calibration.jsonl`: 30 casos con `human_label` (pass/fail) asignado por una persona — la verdad de fondo para calibrar.
+- `src/ai_testing_eval/calibration.py`: ejecuta el juez sobre cada caso de calibración, compara con `human_label`, calcula tasa de acuerdo y lista los casos de desacuerdo.
+- `src/ai_testing_eval/cli.py`: subcomando `ai-eval calibrate` para ejecutar la calibración.
+
+### Ejecutar la calibración
+
+Requiere configuración del juez en `config/eval.json` (o variables de entorno `QA_MODEL_API_KEY`, `QA_MODEL_NAME`, `QA_MODEL_BASE_URL`):
+
+```bash
+uv run ai-eval calibrate --config config/eval.json
+```
+
+El reporte se escribe en `reports/calibration_results.json` con:
+- `total_cases`, `agreements`, `disagreements`, `agreement_rate`
+- `disagreement_details`: casos donde el juez y el humano discrepan, con confianza y justificación del juez.
+
+### Conexión con A y B
+
+Como en el Incremento 1: A ejecuta determinísticamente, B diseña y automatiza, C evalúa el comportamiento de IA. El juez de C puede puntuar el análisis de requisitos, escenarios y explicaciones de fallo de B, pero B no es el único juez de su propio trabajo.
