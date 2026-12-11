@@ -1,0 +1,13 @@
+{
+  "increment": 1,
+  "dataset": "datasets/increment_1.jsonl",
+  "total_cases": 30,
+  "passed": 0,
+  "failed": 30,
+  "pass_rate": 0.0,
+  "average_latency_ms": null,
+  "failures": [],
+  "generated_at": null,
+  "system_under_test": "pending",
+  "notes": "Baseline vacía para el Incremento 1. Se rellena tras la primera ejecución real."
+}

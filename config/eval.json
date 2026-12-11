@@ -1,0 +1,28 @@
+{
+  "name": "increment-1",
+  "description": "Incremento 1: treinta casos, checks deterministas, sin juez.",
+  "dataset": "datasets/increment_1.jsonl",
+  "system_under_test": {
+    "adapter": "http",
+    "base_url": "http://localhost:8000",
+    "endpoint": "/evaluate",
+    "timeout_seconds": 30
+  },
+  "evaluators": [
+    "structured_output",
+    "exact_match",
+    "field_checks",
+    "keyword_relevance",
+    "safety_blocklist",
+    "latency_budget"
+  ],
+  "budget": {
+    "max_latency_ms": 2000,
+    "max_cost_usd": 0.00
+  },
+  "concurrency": 1,
+  "report": {
+    "formats": ["json", "html"],
+    "output_dir": "reports"
+  }
+}
