@@ -280,3 +280,55 @@ def test_compare_runs_with_loaded_json(tmp_path):
 
     assert report.total_regressions == 1
     assert report.regressions[0].case_id == "C2"
+
+
+def test_compare_runs_reports_confidence_intervals_and_significance():
+    baseline = _run(
+        "baseline",
+        "ds.jsonl",
+        [_case_result(_case(f"C{i}"), True) for i in range(10)],
+    )
+    new = _run(
+        "new",
+        "ds.jsonl",
+        [
+            _case_result(_case(f"C{i}"), i < 5)
+            for i in range(10)
+        ],
+    )
+
+    report = compare_runs(baseline, new)
+
+    assert report.confidence_level == 0.95
+    assert report.baseline_ci is not None
+    assert report.baseline_ci.lower > 0.6
+    assert report.new_ci is not None
+    assert report.new_ci.upper < 0.9
+    assert report.z_test is not None
+    assert report.z_test.is_significant is True
+    assert report.is_statistically_significant is True
+
+    data = to_dict(report)
+    assert data["z_test"]["ci_upper"] < 0.0
+    assert data["baseline_ci"]["confidence"] == 0.95
+
+
+def test_compare_runs_accepts_a_custom_confidence_level():
+    baseline = _run(
+        "baseline",
+        "ds.jsonl",
+        [_case_result(_case(f"C{i}"), True) for i in range(10)],
+    )
+    new = _run(
+        "new",
+        "ds.jsonl",
+        [_case_result(_case(f"C{i}"), i < 8) for i in range(10)],
+    )
+
+    report = compare_runs(baseline, new, confidence=0.99)
+
+    assert report.confidence_level == 0.99
+    assert report.z_test is not None
+    assert report.z_test.confidence == 0.99
+    assert report.baseline_ci is not None
+    assert report.baseline_ci.confidence == 0.99

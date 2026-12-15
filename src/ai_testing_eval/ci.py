@@ -1,9 +1,10 @@
-"""Integración con CI (Incremento 5).
+"""Integración con CI (Incrementos 5 y 6).
 
 El subcomando `ai-eval ci` ejecuta una evaluación contra un sistema bajo
 prueba, compara con el baseline comprometido en `baselines/` y bloquea
-(salida con código != 0) si hay regresiones. Está pensado para usarse como
-paso de CI en Project B y en cualquier otro sistema bajo prueba evaluado por C.
+(salida con código != 0) solo si la caída de pass_rate es estadísticamente
+significativa. Las regresiones individuales que no alcanzan significancia se
+reportan como advertencia, para no bloquear por ruido con muestras pequeñas.
 """
 
 from __future__ import annotations
@@ -61,6 +62,8 @@ def run_ci_check(
     dataset_path = dataset_path or config.get("dataset", "datasets/increment_1.jsonl")
     budget = config.get("budget", {})
     budget_max_ms = budget.get("max_latency_ms", 2000)
+    stats_config = config.get("statistics", {})
+    confidence = float(stats_config.get("confidence_level", 0.95))
 
     if adapter is None:
         adapter = _build_adapter(config.get("system_under_test", {}), config)
@@ -96,7 +99,7 @@ def run_ci_check(
         return 1
 
     try:
-        report = compare_runs(baseline, run)
+        report = compare_runs(baseline, run, confidence=confidence)
     except Exception as exc:
         print(f"error comparando contra baseline: {exc}", file=sys.stderr)
         return 1
@@ -108,6 +111,23 @@ def run_ci_check(
     print(f"Baseline: {baseline.pass_rate}% ({baseline.passed}/{baseline.total_cases})")
     print(f"Nuevo:    {run.pass_rate}% ({run.passed}/{run.total_cases})")
     print(f"Delta:    {report.pass_rate_delta} puntos porcentuales")
+    print(f"Confianza: {confidence:.0%}")
+    if report.baseline_ci is not None:
+        print(
+            "Baseline CI: "
+            f"[{report.baseline_ci.lower:.3f}, {report.baseline_ci.upper:.3f}]"
+        )
+    if report.new_ci is not None:
+        print(
+            "Nuevo CI:    "
+            f"[{report.new_ci.lower:.3f}, {report.new_ci.upper:.3f}]"
+        )
+    if report.z_test is not None:
+        z = report.z_test
+        print(
+            f"Diferencia: {z.diff:+.3f} "
+            f"(IC [{z.ci_lower:+.3f}, {z.ci_upper:+.3f}], p={z.p_value:.4f})"
+        )
     print(f"Regresiones: {report.total_regressions}")
     print(f"Mejoras:     {report.total_improvements}")
     if report.latency_delta_ms is not None:
@@ -117,11 +137,28 @@ def run_ci_check(
     print(f"Reporte: {regression_json}")
     print()
 
-    if report.regressions:
-        print("CI BLOQUEADO: se detectaron regresiones.")
-        for r in report.regressions:
-            print(f"  REGRESIÓN {r.case_id} [{r.dimension}]: pasaba -> falla")
+    for r in report.regressions:
+        print(f"  REGRESIÓN {r.case_id} [{r.dimension}]: pasaba -> falla")
+
+    significant_drop = (
+        report.z_test is not None
+        and report.z_test.diff < 0
+        and report.z_test.is_significant
+    )
+    if significant_drop:
+        assert report.z_test is not None
+        print(
+            "CI BLOQUEADO: la caída de pass_rate es estadísticamente "
+            f"significativa (p={report.z_test.p_value:.4f})."
+        )
         return 1
+
+    if report.regressions:
+        print(
+            "CI OK con advertencia: hay regresiones no significativas "
+            "(p >= alpha); no se bloquea el merge."
+        )
+        return 0
 
     print("CI OK: no hay regresiones.")
     return 0

@@ -16,6 +16,12 @@ from pathlib import Path
 from typing import Any
 
 from .engine import CaseResult, RunResult
+from .stats import (
+    ConfidenceInterval,
+    ProportionZTest,
+    proportion_z_test,
+    wilson_interval,
+)
 
 
 @dataclass(frozen=True)
@@ -66,11 +72,18 @@ class RegressionReport:
     improvement_cases: list[dict] = field(default_factory=list)
     total_regressions: int = 0
     total_improvements: int = 0
+    confidence_level: float = 0.95
+    baseline_ci: ConfidenceInterval | None = None
+    new_ci: ConfidenceInterval | None = None
+    z_test: ProportionZTest | None = None
+    is_statistically_significant: bool = False
 
     def finalize(self) -> None:
         self.finished_at = datetime.now(timezone.utc).isoformat()
         self.total_regressions = len(self.regressions)
         self.total_improvements = len(self.improvements)
+        if self.z_test is not None:
+            self.is_statistically_significant = self.z_test.is_significant
 
 
 def _case_results_by_id(run: RunResult) -> dict[str, CaseResult]:
@@ -101,8 +114,15 @@ def _dimension_pass_rate(stats: dict[str, dict]) -> dict[str, float]:
 def compare_runs(
     baseline: RunResult,
     new: RunResult,
+    *,
+    confidence: float = 0.95,
 ) -> RegressionReport:
-    """Compara dos RunResult y genera un reporte de regresión."""
+    """Compara dos RunResult y genera un reporte de regresión.
+
+    ``confidence`` es el nivel de confianza de los intervalos de Wilson y del
+    test z de proporciones. Se registra en el reporte para que el gate de CI sea
+    reproducible con los mismos parámetros.
+    """
     baseline_stats = _dimension_stats(baseline)
     new_stats = _dimension_stats(new)
 
@@ -223,6 +243,18 @@ def compare_runs(
         improvements=improvements,
         regression_cases=regression_cases,
         improvement_cases=improvement_cases,
+        confidence_level=confidence,
+        baseline_ci=wilson_interval(
+            baseline.passed, baseline.total_cases, confidence
+        ),
+        new_ci=wilson_interval(new.passed, new.total_cases, confidence),
+        z_test=proportion_z_test(
+            baseline.passed,
+            baseline.total_cases,
+            new.passed,
+            new.total_cases,
+            confidence,
+        ),
     )
     report.finalize()
     return report
@@ -284,6 +316,41 @@ def to_dict(report: RegressionReport) -> dict[str, Any]:
         "improvement_cases": report.improvement_cases,
         "total_regressions": len(report.regressions),
         "total_improvements": len(report.improvements),
+        "confidence_level": report.confidence_level,
+        "baseline_ci": (
+            {
+                "lower": report.baseline_ci.lower,
+                "upper": report.baseline_ci.upper,
+                "center": report.baseline_ci.center,
+                "confidence": report.baseline_ci.confidence,
+            }
+            if report.baseline_ci is not None
+            else None
+        ),
+        "new_ci": (
+            {
+                "lower": report.new_ci.lower,
+                "upper": report.new_ci.upper,
+                "center": report.new_ci.center,
+                "confidence": report.new_ci.confidence,
+            }
+            if report.new_ci is not None
+            else None
+        ),
+        "z_test": (
+            {
+                "z_score": report.z_test.z_score,
+                "p_value": report.z_test.p_value,
+                "is_significant": report.z_test.is_significant,
+                "diff": report.z_test.diff,
+                "confidence": report.z_test.confidence,
+                "ci_lower": report.z_test.ci_lower,
+                "ci_upper": report.z_test.ci_upper,
+            }
+            if report.z_test is not None
+            else None
+        ),
+        "is_statistically_significant": report.is_statistically_significant,
     }
 
 

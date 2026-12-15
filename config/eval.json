@@ -28,6 +28,9 @@
     "max_cost_usd": 0.00
   },
   "concurrency": 1,
+  "statistics": {
+    "confidence_level": 0.95
+  },
   "report": {
     "formats": ["json", "html"],
     "output_dir": "reports"
