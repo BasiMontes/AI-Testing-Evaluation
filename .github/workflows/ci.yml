@@ -34,7 +34,7 @@ jobs:
 
       - name: Run evaluation
         run: |
-          uv run ai-eval eval --config config/eval.json --output reports
+          uv run ai-eval eval --config config/ci.json --output reports
 
       - name: Upload evaluation results
         uses: actions/upload-artifact@v4
@@ -45,7 +45,7 @@ jobs:
       - name: CI gate — compare against baseline
         run: |
           uv run ai-eval ci \
-            --config config/eval.json \
+            --config config/ci.json \
             --baseline baselines/increment_1_v1.json \
             --output reports
 

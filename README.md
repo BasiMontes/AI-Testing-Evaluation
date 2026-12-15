@@ -69,6 +69,7 @@ B no es el único juez de su propio trabajo: los resultados deterministas de A y
 3. ✅ Incremento 3: consistencia (N repeticiones por caso) y robustez (set de paráfrasis), con varianza y tasas.
 4. ✅ Incremento 4: reporte de regresión entre dos ejecuciones, deltas por dimensión, coste y latencia.
 5. ✅ Incremento 5: integración con CI — ejecución bloqueada si hay regresiones contra baseline.
+6. ✅ Incremento 6: intervalos de confianza y significancia — el gate solo bloquea caídas estadísticamente significativas.
 
 ## Incremento 4 — Reporte de regresión
 
@@ -171,13 +172,13 @@ Como en los incrementos anteriores: A ejecuta determinísticamente, B diseña y 
 - `.github/workflows/ci.yml`: workflow de GitHub Actions que levanta un mock SUT, ejecuta `ai-eval eval`, guarda los resultados como artifact y ejecuta `ai-eval ci` contra el baseline comprometido.
 - `tests/mock_sut.py`: sistema bajo prueba simulado para el workflow de CI (responde a POST /evaluate con salidas predecibles).
 - `tests/test_ci.py`: 3 tests de integración con CI.
-- Subcomando CLI: `ai-eval ci --config config/eval.json --baseline baselines/increment_1_v1.json`.
+- Subcomando CLI: `ai-eval ci --config config/ci.json --baseline baselines/increment_1_v1.json`.
 
 ### Ejecutar el check de CI
 
 ```bash
 uv run ai-eval ci \
-  --config config/eval.json \
+  --config config/ci.json \
   --baseline baselines/increment_1_v1.json \
   --output reports
 ```
@@ -189,3 +190,51 @@ El comando devuelve:
 ### Conexión con Project B
 
 El reporte de regresión de C puede usarse como **gate de CI** para cambios en B: si un cambio al prompt o modelo de B introduce regresiones en las dimensiones evaluadas por C, el run de CI las detecta y bloquea el merge. Los resultados deterministas de A siguen siendo la ground truth para los casos que se pueden verificar sin un juez.
+
+## Incremento 6 — Intervalos de confianza y significancia en el gate
+
+### Qué añade
+
+- `src/ai_testing_eval/stats.py`: intervalo de Wilson para una proporción y test z bilateral para la diferencia entre dos proporciones, con intervalo de confianza de la diferencia. El z-score se calcula con `statistics.NormalDist`, así que cualquier nivel de confianza es válido.
+- `src/ai_testing_eval/regression.py`: `compare_runs(..., confidence=0.95)` registra `confidence_level`, `baseline_ci`, `new_ci`, `z_test` (z, p-valor, diferencia e IC) e `is_statistically_significant`.
+- `src/ai_testing_eval/ci.py`: el gate solo bloquea cuando la caída de pass_rate es estadísticamente significativa. Una regresión individual que no alcanza significancia se reporta como advertencia y no rompe el merge.
+- `config/eval.json`: bloque `statistics.confidence_level` (por defecto `0.95`). `config/ci.json` aplica la misma configuración contra el mock SUT del workflow (puerto 8765).
+
+### Cómo decide el gate
+
+| Situación | Resultado |
+| --- | --- |
+| Sin regresiones | `0` — CI OK |
+| Regresiones, caída no significativa | `0` — CI OK con advertencia |
+| Caída de pass_rate significativa (`p < 1 - confidence`) | `1` — CI bloqueado |
+
+El reporte `ci_regression_report.json` incluye el nivel de confianza y los intervalos, de modo que el veredicto se puede reproducir con los mismos parámetros. Con pocos casos, una regresión real puede no ser significativa: el gate la muestra como advertencia en vez de bloquear por ruido. Para aumentarla potencia, se añaden casos al dataset o se sube el nivel de confianza de forma deliberada.
+
+### Ejecutar
+
+```bash
+uv run ai-eval ci \
+  --config config/ci.json \
+  --baseline baselines/increment_1_v1.json \
+  --output reports
+```
+
+Salida relevante:
+
+```text
+Baseline: 100.0% (30/30)
+Nuevo:    93.33% (28/30)
+Delta:    -6.67 puntos porcentuales
+Confianza: 95%
+Baseline CI: [0.886, 1.000]
+Nuevo CI:    [0.787, 0.985]
+Diferencia: -0.067 (IC [-0.154, +0.021], p=0.1421)
+```
+
+En este ejemplo la caída no es significativa y el gate no bloquea, pero deja la regresión visible en el reporte.
+
+### Pruebas
+
+- `tests/test_stats.py`: intervalos de Wilson, z-test, entradas inválidas y niveles de confianza.
+- `tests/test_ci.py`: caída significativa bloquea, caída pequeña no bloquea y el nivel de confianza se lee de la configuración.
+- `tests/test_regression.py`: los campos estadísticos llegan al reporte JSON.

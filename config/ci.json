@@ -1,0 +1,18 @@
+{
+  "name": "ci",
+  "description": "Gate de CI contra el mock SUT del workflow.",
+  "dataset": "datasets/increment_1.jsonl",
+  "system_under_test": {
+    "adapter": "http",
+    "base_url": "http://127.0.0.1:8765",
+    "endpoint": "/evaluate",
+    "timeout_seconds": 30
+  },
+  "budget": {
+    "max_latency_ms": 2000,
+    "max_cost_usd": 0.00
+  },
+  "statistics": {
+    "confidence_level": 0.95
+  }
+}

@@ -129,47 +129,110 @@ def test_ci_no_regressions_returns_zero(tmp_path):
     assert (out_dir / "ci_regression_report.json").exists()
 
 
-def test_ci_with_regressions_returns_nonzero(tmp_path):
+def _write_baseline(run):
+    from ai_testing_eval.report import to_dict as run_to_dict
+
+    path = Path(tempfile.mkdtemp()) / "baseline.json"
+    path.write_text(
+        json.dumps(run_to_dict(run), ensure_ascii=False), encoding="utf-8"
+    )
+    return path
+
+
+def _write_config(tmp_path, dataset_path, *, confidence=None):
+    config = {
+        "name": "ci-test",
+        "dataset": dataset_path,
+        "system_under_test": {"adapter": "http"},
+        "budget": {"max_latency_ms": 2000},
+    }
+    if confidence is not None:
+        config["statistics"] = {"confidence_level": confidence}
+    config_path = Path(tempfile.mkdtemp()) / "config.json"
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+    return config_path
+
+
+def test_ci_with_a_significant_regression_returns_nonzero(tmp_path):
+    cases = [_case(f"C{i}") for i in range(1, 5)]
+    baseline = _run(
+        "baseline",
+        "ds.jsonl",
+        [_cr(case, True) for case in cases],
+        cost_usd=0.005,
+    )
+    b_path = _write_baseline(baseline)
+    ds_path = _write_dataset(tmp_path, cases)
+    out_dir = Path(tempfile.mkdtemp())
+
+    exit_code = run_ci_check(
+        config_path=_write_config(tmp_path, ds_path),
+        baseline_path=b_path,
+        output_dir=out_dir,
+        adapter=FakeAdapter(["mal", "mal", "mal", "mal"]),
+    )
+
+    assert exit_code == 1
+    report = json.loads(
+        (out_dir / "ci_regression_report.json").read_text(encoding="utf-8")
+    )
+    assert report["confidence_level"] == 0.95
+    assert report["z_test"]["is_significant"] is True
+    assert report["z_test"]["diff"] == -1.0
+    assert report["baseline_ci"]["lower"] > 0.5
+    assert report["new_ci"]["upper"] < 0.5
+
+
+def test_ci_non_significant_regression_returns_zero(tmp_path):
     baseline = _run(
         "baseline",
         "ds.jsonl",
         [_cr(_case("C1"), True), _cr(_case("C2"), True)],
         cost_usd=0.005,
     )
-    new = _run(
-        "new",
-        "ds.jsonl",
-        [_cr(_case("C1"), True), _cr(_case("C2"), False)],
-        cost_usd=0.007,
-    )
-
-    b_path = Path(tempfile.mkdtemp()) / "baseline.json"
-    from ai_testing_eval.report import to_dict as run_to_dict
-
-    b_path.write_text(json.dumps(run_to_dict(baseline), ensure_ascii=False), encoding="utf-8")
-
+    b_path = _write_baseline(baseline)
     ds_path = _write_dataset(tmp_path, [_case("C1"), _case("C2")])
-
     out_dir = Path(tempfile.mkdtemp())
-    config = {
-        "name": "ci-test",
-        "dataset": ds_path,
-        "system_under_test": {"adapter": "http"},
-        "budget": {"max_latency_ms": 2000},
-    }
-    config_path = Path(tempfile.mkdtemp()) / "config.json"
-    config_path.write_text(json.dumps(config), encoding="utf-8")
-
-    adapter = FakeAdapter(["x", "mal"])
 
     exit_code = run_ci_check(
-        config_path=config_path,
+        config_path=_write_config(tmp_path, ds_path),
         baseline_path=b_path,
         output_dir=out_dir,
-        adapter=adapter,
+        adapter=FakeAdapter(["x", "mal"]),
+    )
+
+    assert exit_code == 0
+    report = json.loads(
+        (out_dir / "ci_regression_report.json").read_text(encoding="utf-8")
+    )
+    assert report["total_regressions"] == 1
+    assert report["z_test"]["is_significant"] is False
+
+
+def test_ci_reads_the_confidence_level_from_config(tmp_path):
+    cases = [_case(f"C{i}") for i in range(1, 5)]
+    baseline = _run(
+        "baseline",
+        "ds.jsonl",
+        [_cr(case, True) for case in cases],
+    )
+    b_path = _write_baseline(baseline)
+    ds_path = _write_dataset(tmp_path, cases)
+    out_dir = Path(tempfile.mkdtemp())
+
+    exit_code = run_ci_check(
+        config_path=_write_config(tmp_path, ds_path, confidence=0.99),
+        baseline_path=b_path,
+        output_dir=out_dir,
+        adapter=FakeAdapter(["mal", "mal", "mal", "mal"]),
     )
 
     assert exit_code == 1
+    report = json.loads(
+        (out_dir / "ci_regression_report.json").read_text(encoding="utf-8")
+    )
+    assert report["confidence_level"] == 0.99
+    assert report["z_test"]["confidence"] == 0.99
 
 
 def test_ci_missing_baseline_returns_error(tmp_path):
