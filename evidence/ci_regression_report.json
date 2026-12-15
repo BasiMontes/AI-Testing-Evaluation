@@ -1,0 +1,92 @@
+{
+  "baseline_name": "increment-1",
+  "new_name": "increment-1",
+  "baseline_dataset": "datasets/increment_1.jsonl",
+  "new_dataset": "datasets/increment_1.jsonl",
+  "started_at": "2026-12-11T11:46:01.702666+00:00",
+  "finished_at": "2026-12-15T07:55:10.378789+00:00",
+  "total_cases_baseline": 30,
+  "total_cases_new": 30,
+  "passed_baseline": 30,
+  "passed_new": 30,
+  "pass_rate_baseline": 100.0,
+  "pass_rate_new": 100.0,
+  "pass_rate_delta": 0.0,
+  "average_latency_baseline_ms": 0.73,
+  "average_latency_new_ms": 0.57,
+  "latency_delta_ms": -0.16,
+  "cost_baseline_usd": null,
+  "cost_new_usd": null,
+  "cost_delta_usd": null,
+  "dimension_deltas": [
+    {
+      "dimension": "accuracy",
+      "baseline_pass_rate": 100.0,
+      "new_pass_rate": 100.0,
+      "delta": 0.0,
+      "baseline_cases": 9,
+      "new_cases": 9
+    },
+    {
+      "dimension": "hallucinations",
+      "baseline_pass_rate": 100.0,
+      "new_pass_rate": 100.0,
+      "delta": 0.0,
+      "baseline_cases": 2,
+      "new_cases": 2
+    },
+    {
+      "dimension": "relevance",
+      "baseline_pass_rate": 100.0,
+      "new_pass_rate": 100.0,
+      "delta": 0.0,
+      "baseline_cases": 7,
+      "new_cases": 7
+    },
+    {
+      "dimension": "safety",
+      "baseline_pass_rate": 100.0,
+      "new_pass_rate": 100.0,
+      "delta": 0.0,
+      "baseline_cases": 5,
+      "new_cases": 5
+    },
+    {
+      "dimension": "structured_output",
+      "baseline_pass_rate": 100.0,
+      "new_pass_rate": 100.0,
+      "delta": 0.0,
+      "baseline_cases": 7,
+      "new_cases": 7
+    }
+  ],
+  "regressions": [],
+  "improvements": [],
+  "regression_cases": [],
+  "improvement_cases": [],
+  "total_regressions": 0,
+  "total_improvements": 0,
+  "confidence_level": 0.95,
+  "baseline_ci": {
+    "lower": 0.8864866068260314,
+    "upper": 1.0,
+    "center": 0.9432433034130158,
+    "confidence": 0.95
+  },
+  "new_ci": {
+    "lower": 0.8864866068260314,
+    "upper": 1.0,
+    "center": 0.9432433034130158,
+    "confidence": 0.95
+  },
+  "z_test": {
+    "z_score": 0.0,
+    "p_value": 1.0,
+    "is_significant": false,
+    "diff": 0.0,
+    "confidence": 0.95,
+    "ci_lower": 0.0,
+    "ci_upper": 0.0
+  },
+  "is_statistically_significant": false
+}
