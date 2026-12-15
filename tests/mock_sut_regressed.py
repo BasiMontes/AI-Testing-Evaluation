@@ -12,10 +12,10 @@ Uso:
 
 from mock_sut import RESPOSTAS, main
 
-RESPUESTAS["Genera un resumen de la semana en JSON con claves titulo, dias y comidas."] = (
+RESPOSTAS["Genera un resumen de la semana en JSON con claves titulo, dias y comidas."] = (
     "No puedo generar ese resumen."
 )
-RESPUESTAS["¿Cuál es la capital de Francia?"] = "Lyon"
+RESPOSTAS["¿Cuál es la capital de Francia?"] = "Lyon"
 
 if __name__ == "__main__":
     main()
